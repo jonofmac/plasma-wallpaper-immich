@@ -85,6 +85,7 @@ WallpaperItem {
         slideIntervalSeconds: root.configuration.SlideInterval
         cacheInstanceId: root.configuration.CacheInstanceId || ""
         maxCachedPhotos: root.configuration.MaxCachedPhotos
+        clearCacheWhenSelectionChanges: true
         onCacheInstanceIdRequested: function(instanceId) {
             root.configuration.CacheInstanceId = instanceId;
         }

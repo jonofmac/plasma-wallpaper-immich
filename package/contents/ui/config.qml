@@ -12,6 +12,11 @@ import "immichapi.js" as Api
 Kirigami.FormLayout {
     id: root
 
+    // The page assigns our width. Report at least that width so the fields
+    // grow with the window, while preferred widths below keep long text from
+    // forcing the page wider than the window.
+    implicitWidth: Math.max(preferredControlWidth, width)
+
     twinFormLayouts: parentLayout ? parentLayout : []
 
     property alias formLayout: root
@@ -37,6 +42,10 @@ Kirigami.FormLayout {
     property int intervalMinutes: 0
     property int intervalSeconds: 30
     signal configurationChanged()
+
+    // Preferred width is the size hint. Text fields report their full text as
+    // implicitWidth, which would make this form wider than the settings window.
+    readonly property int preferredControlWidth: Kirigami.Units.gridUnit * 16
 
     function normalizedStringList(input) {
         if (!input) {
@@ -187,12 +196,30 @@ Kirigami.FormLayout {
             cfg_CacheInstanceId = instanceId;
             configurationChanged();
         }
+
+        // Inset the form grid from the window edges. FormLayout centers this grid.
+        Binding {
+            target: root.children[0]
+            property: "width"
+            when: root.width > Kirigami.Units.largeSpacing * 4
+            value: root.width - Kirigami.Units.largeSpacing * 2
+        }
+    }
+
+    // The desktop slideshow downloads in another process. Re-read its cache list
+    // while this dialog stays open.
+    Timer {
+        interval: 2000
+        running: true
+        repeat: true
+        onTriggered: backend.refreshCacheStats()
     }
 
     QQC2.TextField {
         Kirigami.FormData.label: "Immich server URL:"
         Layout.fillWidth: true
-        implicitWidth: 160
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         placeholderText: "https://photos.example.com"
         text: cfg_ServerUrl
         onEditingFinished: cfg_ServerUrl = text.trim()
@@ -201,11 +228,12 @@ Kirigami.FormLayout {
     RowLayout {
         Kirigami.FormData.label: "API key:"
         Layout.fillWidth: true
-        implicitWidth: 160
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
 
         QQC2.TextField {
             Layout.fillWidth: true
-            Layout.minimumWidth: 80
+            Layout.minimumWidth: Kirigami.Units.gridUnit * 6
             echoMode: QQC2.TextField.Password
             placeholderText: "Immich API key"
             text: cfg_ApiKey
@@ -216,8 +244,20 @@ Kirigami.FormLayout {
             icon.name: "help-contextual"
             display: QQC2.AbstractButton.IconOnly
             text: "API key permissions"
+            onClicked: {
+                const page = Api.apiKeysPageUrl(cfg_ServerUrl);
+                if (page.length > 0) {
+                    Qt.openUrlExternally(page);
+                }
+            }
             QQC2.ToolTip.visible: hovered
-            QQC2.ToolTip.text: "Create an API key in Immich account settings. Required permissions: asset.read, asset.view, asset.download, album.read, tag.read."
+            QQC2.ToolTip.text: {
+                const permissions = "Required permissions: asset.read, asset.view, asset.download, album.read, tag.read.";
+                if (Api.apiKeysPageUrl(cfg_ServerUrl).length === 0) {
+                    return "Enter the Immich server URL first. Then open Immich user settings and choose API keys. " + permissions;
+                }
+                return "Open Immich user settings, then API keys. " + permissions;
+            }
         }
     }
 
@@ -231,7 +271,8 @@ Kirigami.FormLayout {
         id: showModeCombo
         Kirigami.FormData.label: "What to show:"
         Layout.fillWidth: true
-        implicitWidth: 160
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         model: [
             {
                 "label": "Albums",
@@ -273,7 +314,8 @@ Kirigami.FormLayout {
     QQC2.TextField {
         Kirigami.FormData.label: cfg_ShowMode === 0 ? "Filter albums:" : "Filter tags:"
         Layout.fillWidth: true
-        implicitWidth: 160
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         visible: cfg_ShowMode === 0 || cfg_ShowMode === 1
         placeholderText: "Type to filter..."
         text: filterText
@@ -291,6 +333,7 @@ Kirigami.FormLayout {
         text: statusText()
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
         color: statusColor()
         minimumPixelSize: 12
         Layout.preferredHeight: implicitHeight
@@ -303,6 +346,7 @@ Kirigami.FormLayout {
         text: "Enter credentials above, then refresh."
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
     }
 
     Item {
@@ -311,7 +355,8 @@ Kirigami.FormLayout {
         visible: (cfg_ShowMode === 0 && root.filteredItems(backend.albums).length > 0)
             || (cfg_ShowMode === 1 && root.filteredItems(backend.tags).length > 0)
         Layout.fillWidth: true
-        implicitWidth: 160
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         implicitHeight: 260
         clip: true
 
@@ -368,13 +413,15 @@ Kirigami.FormLayout {
             : "All photos mode uses your full photo library."
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
     }
 
     QQC2.ComboBox {
         id: resizeComboBox
         Kirigami.FormData.label: "Positioning:"
         Layout.fillWidth: true
-        implicitWidth: 160
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         model: [
             {
                 "label": "Scaled and cropped",
@@ -421,7 +468,8 @@ Kirigami.FormLayout {
     Item {
         Kirigami.FormData.label: "Slide interval:"
         Layout.fillWidth: true
-        implicitWidth: 160
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         implicitHeight: intervalFlow.implicitHeight
 
         Flow {
@@ -494,9 +542,9 @@ Kirigami.FormLayout {
         onValueChanged: cfg_FadeDuration = value
     }
 
-    QQC2.Label {
+    Item {
         Kirigami.FormData.isSection: true
-        text: "Advanced"
+        Kirigami.FormData.label: "Advanced"
     }
 
     QQC2.SpinBox {
@@ -529,17 +577,19 @@ Kirigami.FormLayout {
         }
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
     }
 
     QQC2.Label {
         text: "Each screen keeps its own list. Photo files are shared, and a file is deleted only after every screen has dropped it. The default limit is 50."
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
     }
 
     RowLayout {
         Layout.fillWidth: true
-        implicitWidth: 160
+        Layout.preferredWidth: root.preferredControlWidth
 
         QQC2.Button {
             text: "Build cache"

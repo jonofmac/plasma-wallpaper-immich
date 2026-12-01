@@ -28,7 +28,7 @@
     </entry>
     <entry name="FillMode" type="int">
       <label>Sizing and positioning</label>
-      <default>2</default>
+      <default>1</default>
     </entry>
     <entry name="Color" type="Color">
       <label>Background color when no image</label>

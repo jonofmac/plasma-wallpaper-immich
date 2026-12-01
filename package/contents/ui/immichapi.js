@@ -34,6 +34,17 @@ function apiBase(serverUrl) {
     return normalized + "/api"
 }
 
+function apiKeysPageUrl(serverUrl) {
+    var normalized = normalizeServerUrl(serverUrl)
+    if (!/^https?:\/\//i.test(normalized)) {
+        return ""
+    }
+    if (normalized.toLowerCase().endsWith("/api")) {
+        normalized = normalized.slice(0, -4)
+    }
+    return normalized + "/user-settings?isOpen=api-keys"
+}
+
 function validateSettings(serverUrl, apiKey) {
     var url = normalizeServerUrl(serverUrl)
     var key = String(apiKey || "").trim()

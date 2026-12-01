@@ -23,6 +23,12 @@ TestCase {
         compare(Api.apiBase("photos.example.com"), "https://photos.example.com/api")
         compare(Api.apiBase("https://photos.example.com/api/"), "https://photos.example.com/api")
         compare(Api.apiBase("https://photos.example.com/API"), "https://photos.example.com/API")
+        compare(Api.apiKeysPageUrl("https://photos.example.com"),
+                "https://photos.example.com/user-settings?isOpen=api-keys")
+        compare(Api.apiKeysPageUrl("https://photos.example.com/api/"),
+                "https://photos.example.com/user-settings?isOpen=api-keys")
+        compare(Api.apiKeysPageUrl(""), "")
+        compare(Api.apiKeysPageUrl("ftp://photos.example.com"), "")
     }
 
     function test_validateSettings_acceptsANormalKey() {

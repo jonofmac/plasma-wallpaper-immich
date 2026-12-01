@@ -26,7 +26,9 @@ Item {
     property int slideIntervalSeconds: 900
 
     // The settings dialog lists albums and tags. Only the wallpaper downloads files for the slideshow.
+    // Cache clearing follows the applied desktop configuration, not clicks in the dialog.
     property bool downloadImages: true
+    property bool clearCacheWhenSelectionChanges: false
     property string cacheInstanceId: ""
     property int maxCachedPhotos: 50
     property int cachedPhotoCount: 0
@@ -502,16 +504,16 @@ Item {
         const key = selectionKey();
         const selectionChanged = appliedSelectionKey.length > 0 && appliedSelectionKey !== key;
         appliedSelectionKey = key;
-        if (selectionChanged) {
+        if (selectionChanged && clearCacheWhenSelectionChanges) {
             refreshBackupAssetIds = [];
             assetIds = [];
             offlineMode = false;
-            if (downloadImages) {
-                clearCache(function() {
-                    beginServerRefresh();
-                });
-                return;
-            }
+            cachedPhotoCount = 0;
+            cachedPhotoBytes = 0;
+            clearCache(function() {
+                beginServerRefresh();
+            });
+            return;
         }
         beginServerRefresh();
     }
