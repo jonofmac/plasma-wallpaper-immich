@@ -25,8 +25,18 @@ Item {
     property var selectedTagIds: []
     property int slideIntervalSeconds: 900
 
-    // The settings dialog lists albums and tags. Only the wallpaper downloads files.
+    // The settings dialog lists albums and tags. Only the wallpaper downloads files for the slideshow.
     property bool downloadImages: true
+    property string cacheInstanceId: ""
+    property int maxCachedPhotos: 50
+    property int cachedPhotoCount: 0
+    property double cachedPhotoBytes: 0
+    property bool buildingCache: false
+    property bool offlineMode: false
+    property string appliedSelectionKey: ""
+    property int buildCacheIndex: 0
+    property var buildCacheIds: []
+    signal cacheInstanceIdRequested(string instanceId)
 
     property bool loading: false
     property bool authenticated: false
@@ -90,6 +100,162 @@ Item {
         }
         _cacheDir = path + "/plasma-wallpaper-immich";
         return _cacheDir;
+    }
+
+    function filesDirectory() {
+        return cacheDirectory() + "/files";
+    }
+
+    function cacheScript() {
+        return localPathFromLocation(Qt.resolvedUrl("../code/cachectl.sh"));
+    }
+
+    function ensureCacheInstance() {
+        if (isSafeAssetId(cacheInstanceId) && cacheInstanceId.length > 0) {
+            return cacheInstanceId;
+        }
+        const created = Api.newCacheInstanceId();
+        cacheInstanceId = created;
+        cacheInstanceIdRequested(created);
+        return created;
+    }
+
+    function cacheLimit() {
+        return Api.clampCacheLimit(maxCachedPhotos);
+    }
+
+    function runCacheTool(args, done) {
+        const script = cacheScript();
+        if (!script.length) {
+            errorMessage = "Cache helper is missing from the wallpaper package.";
+            if (done) {
+                done({ "exit code": 1, stdout: "", stderr: errorMessage });
+            }
+            return;
+        }
+        runCommand("bash " + shQuote(script) + " " + args, function(data) {
+            if ((data["exit code"] || 0) !== 0 && !buildingCache) {
+                const detail = String(data["stderr"] || data["stdout"] || "").replace(/\s+/g, " ").trim();
+                if (detail.length > 0) {
+                    errorMessage = detail;
+                }
+            }
+            if (done) {
+                done(data);
+            }
+        });
+    }
+
+    function recordCachedAsset(assetId) {
+        if (!isSafeAssetId(assetId)) {
+            return;
+        }
+        const instance = ensureCacheInstance();
+        runCacheTool("touch " + shQuote(cacheDirectory()) + " " + shQuote(instance) + " " + cacheLimit() + " " + shQuote(assetId), function() {
+            refreshCacheStats();
+        });
+    }
+
+    function trimCache() {
+        const instance = ensureCacheInstance();
+        runCacheTool("trim " + shQuote(cacheDirectory()) + " " + shQuote(instance) + " " + cacheLimit(), function() {
+            refreshCacheStats();
+        });
+    }
+
+    function clearCache(done) {
+        const instance = ensureCacheInstance();
+        runCacheTool("clear " + shQuote(cacheDirectory()) + " " + shQuote(instance), function() {
+            refreshCacheStats();
+            if (done) {
+                done();
+            }
+        });
+    }
+
+    function refreshCacheStats() {
+        const instance = ensureCacheInstance();
+        runCacheTool("stat " + shQuote(cacheDirectory()) + " " + shQuote(instance), function(data) {
+            const parts = String(data["stdout"] || "").trim().split(/\s+/);
+            cachedPhotoCount = Number(parts[0]) || 0;
+            cachedPhotoBytes = Number(parts[1]) || 0;
+        });
+    }
+
+    function buildCache() {
+        if (buildingCache) {
+            return;
+        }
+        const limit = cacheLimit();
+        const ids = [];
+        for (let i = 0; i < assetIds.length && ids.length < limit; ++i) {
+            if (isSafeAssetId(assetIds[i])) {
+                ids.push(assetIds[i]);
+            }
+        }
+        if (!ids.length) {
+            errorMessage = "No photos to cache yet. Check the server and filters, then try again.";
+            return;
+        }
+        buildingCache = true;
+        buildCacheIds = ids;
+        buildCacheIndex = 0;
+        errorMessage = "";
+        downloadBuildItem();
+    }
+
+    function downloadBuildItem() {
+        if (!buildingCache) {
+            return;
+        }
+        if (buildCacheIndex >= buildCacheIds.length) {
+            buildingCache = false;
+            refreshCacheStats();
+            return;
+        }
+        const assetId = buildCacheIds[buildCacheIndex];
+        prefetchAsset(assetId, function(ok) {
+            if (!ok) {
+                buildingCache = false;
+                refreshCacheStats();
+                return;
+            }
+            buildCacheIndex += 1;
+            downloadBuildItem();
+        });
+    }
+
+    function prefetchAsset(assetId, done) {
+        findCachedFile(assetId, function(existing) {
+            if (existing.length > 0) {
+                recordCachedAsset(assetId);
+                done(true);
+                return;
+            }
+            const base = apiBase();
+            if (!base.length) {
+                errorMessage = "Server URL is empty";
+                done(false);
+                return;
+            }
+            writeCurlConfig(function(ok, detail) {
+                if (!ok) {
+                    errorMessage = detail;
+                    done(false);
+                    return;
+                }
+                const url = base + "/assets/" + assetId + "/original";
+                runCommand(downloadScript(assetId, url, false), function(data) {
+                    if ((data["exit code"] || 0) !== 0) {
+                        errorMessage = curlFailureMessage(data);
+                        done(false);
+                        return;
+                    }
+                    recordCachedAsset(assetId);
+                    done(true);
+                });
+            });
+        });
     }
 
     function markerPath() {
@@ -297,6 +463,15 @@ Item {
         performRefresh();
     }
 
+    function selectionKey() {
+        return [
+            normalizeServerUrl(serverUrl),
+            String(showMode),
+            normalizeList(selectedAlbumIds).join("\n"),
+            normalizeList(selectedTagIds).join("\n")
+        ].join("\u0000");
+    }
+
     function performRefresh() {
         slideWasActive = slideTimer.running;
         slideTimer.stop();
@@ -311,6 +486,7 @@ Item {
             albums = [];
             tags = [];
             assetIds = [];
+            offlineMode = false;
             networkFailureStep = 0;
             wantsNetworkRetry = false;
             retryTimer.stop();
@@ -323,6 +499,24 @@ Item {
             return;
         }
 
+        const key = selectionKey();
+        const selectionChanged = appliedSelectionKey.length > 0 && appliedSelectionKey !== key;
+        appliedSelectionKey = key;
+        if (selectionChanged) {
+            refreshBackupAssetIds = [];
+            assetIds = [];
+            offlineMode = false;
+            if (downloadImages) {
+                clearCache(function() {
+                    beginServerRefresh();
+                });
+                return;
+            }
+        }
+        beginServerRefresh();
+    }
+
+    function beginServerRefresh() {
         invalidateWork();
         authenticated = true;
         matchCount = 0;
@@ -336,6 +530,7 @@ Item {
         activeSearchFilterId = "";
         searchPage = 1;
         currentAssetIndex = 0;
+        offlineMode = false;
         startFetchAlbumList();
     }
 
@@ -352,7 +547,61 @@ Item {
                 slideTimer.start();
             }
         }
+        if (downloadImages && assetIds.length === 0) {
+            loadOfflineCache();
+            return;
+        }
         scheduleNetworkRetry();
+    }
+
+    function loadOfflineCache() {
+        const instance = ensureCacheInstance();
+        runCacheTool("list " + shQuote(cacheDirectory()) + " " + shQuote(instance), function(data) {
+            const ids = [];
+            const lines = String(data["stdout"] || "").split("\n");
+            for (let i = 0; i < lines.length; ++i) {
+                const id = lines[i].trim();
+                if (isSafeAssetId(id)) {
+                    ids.push(id);
+                }
+            }
+            if (!ids.length) {
+                scheduleNetworkRetry();
+                return;
+            }
+            for (let i = ids.length - 1; i > 0; --i) {
+                const swap = Math.floor(Math.random() * (i + 1));
+                const hold = ids[i];
+                ids[i] = ids[swap];
+                ids[swap] = hold;
+            }
+            assetIds = ids;
+            currentAssetIndex = 0;
+            matchCount = ids.length;
+            offlineMode = true;
+            errorMessage = "Server is unavailable. Showing downloaded photos for the current selection.";
+            showOfflineAt(0, ids.length);
+            if (slideIntervalSeconds > 0) {
+                slideTimer.start();
+            }
+            scheduleNetworkRetry();
+        });
+    }
+
+    function showOfflineAt(index, remaining) {
+        if (!assetIds.length || remaining <= 0) {
+            loading = false;
+            return;
+        }
+        currentAssetIndex = index % assetIds.length;
+        const assetId = assetIds[currentAssetIndex];
+        findCachedFile(assetId, function(existing) {
+            if (existing.length > 0) {
+                showCachedFile(assetId, existing);
+                return;
+            }
+            showOfflineAt(currentAssetIndex + 1, remaining - 1);
+        });
     }
 
     function scheduleNetworkRetry() {
@@ -566,6 +815,7 @@ Item {
     }
 
     function finishAssetCollection() {
+        offlineMode = false;
         if (assetIds.length === 0) {
             matchCount = 0;
             loading = false;
@@ -633,15 +883,16 @@ Item {
         startDownloadCurrentAsset();
     }
 
-    function showCachedFile(path) {
+    function showCachedFile(assetId, path) {
         imageDownloadRetries = 0;
         networkFailureStep = 0;
         wantsNetworkRetry = false;
         retryTimer.stop();
         rememberPath(path, function() {
+            recordCachedAsset(assetId);
             loading = false;
             errorMessage = "";
-            if (!slideTimer.running && slideIntervalSeconds > 0) {
+            if (!slideTimer.running && slideIntervalSeconds > 0 && downloadImages) {
                 slideTimer.start();
             }
         });
@@ -653,7 +904,7 @@ Item {
             return;
         }
         const command = "for ext in .jpg .png .webp .gif .heic; do f="
-            + shQuote(cacheDirectory()) + "/" + assetId
+            + shQuote(filesDirectory()) + "/" + assetId
             + "$ext; if [ -s \"$f\" ]; then printf '%s' \"$f\"; exit 0; fi; done; exit 1";
         runCommand(command, function(data) {
             if ((data["exit code"] || 0) === 0) {
@@ -702,12 +953,13 @@ Item {
         });
     }
 
-    function downloadScript(assetId, url) {
-        const dir = shQuote(cacheDirectory());
-        return [
+    function downloadScript(assetId, url, writeMarker) {
+        const files = shQuote(filesDirectory());
+        const lines = [
             "set -eu",
+            "mkdir -p " + files,
             "hdr=$(mktemp)",
-            "part=" + dir + "/" + assetId + ".part",
+            "part=" + files + "/" + assetId + ".part",
             "cfg=" + shQuote(curlConfigPath()),
             "trap 'rm -f \"$hdr\" \"$part\" \"$cfg\"' EXIT",
             "curl --fail --location --silent --show-error --connect-timeout 15 --max-time 300 --config \"$cfg\" --dump-header \"$hdr\" --output \"$part\" " + shQuote(url),
@@ -719,13 +971,16 @@ Item {
             "image/heic|image/heif) ext=.heic ;;",
             "*) ext=.jpg ;;",
             "esac",
-            "out=" + dir + "/" + assetId + "$ext",
-            "rm -f " + dir + "/" + assetId + ".jpg " + dir + "/" + assetId + ".png " + dir + "/" + assetId + ".webp " + dir + "/" + assetId + ".gif " + dir + "/" + assetId + ".heic",
+            "out=" + files + "/" + assetId + "$ext",
+            "rm -f " + files + "/" + assetId + ".jpg " + files + "/" + assetId + ".png " + files + "/" + assetId + ".webp " + files + "/" + assetId + ".gif " + files + "/" + assetId + ".heic",
             "mv \"$part\" \"$out\"",
-            "test -s \"$out\"",
-            "printf '%s' \"$out\" > " + shQuote(markerPath()),
-            "printf '%s' \"$out\""
-        ].join("\n");
+            "test -s \"$out\""
+        ];
+        if (writeMarker) {
+            lines.push("printf '%s' \"$out\" > " + shQuote(markerPath()));
+        }
+        lines.push("printf '%s' \"$out\"");
+        return lines.join("\n");
     }
 
     function downloadFailed(message) {
@@ -741,7 +996,7 @@ Item {
         loading = false;
         errorMessage = "Could not download image: " + message;
         wantsNetworkRetry = true;
-        scheduleNetworkRetry();
+        loadOfflineCache();
     }
 
     function startDownloadCurrentAsset() {
@@ -760,13 +1015,17 @@ Item {
             return;
         }
         loading = true;
+        if (offlineMode) {
+            showOfflineAt(currentAssetIndex, assetIds.length);
+            return;
+        }
         const serial = runId;
         findCachedFile(assetId, function(existing) {
             if (serial !== runId) {
                 return;
             }
             if (existing.length > 0) {
-                showCachedFile(existing);
+                showCachedFile(assetId, existing);
                 return;
             }
             const base = apiBase();
@@ -779,7 +1038,7 @@ Item {
                     return;
                 }
                 const url = base + "/assets/" + assetId + "/original";
-                runCommand(downloadScript(assetId, url), function(data) {
+                runCommand(downloadScript(assetId, url, true), function(data) {
                     if (serial !== runId) {
                         return;
                     }
@@ -792,7 +1051,7 @@ Item {
                         downloadFailed("curl did not report a saved file");
                         return;
                     }
-                    showCachedFile(path);
+                    showCachedFile(assetId, path);
                 });
             });
         });
@@ -828,9 +1087,20 @@ Item {
             slideIntervalSeconds = 30;
         }
     }
+    onMaxCachedPhotosChanged: {
+        if (!ready) {
+            return;
+        }
+        if (maxCachedPhotos < 1) {
+            maxCachedPhotos = 1;
+            return;
+        }
+        trimCache();
+    }
 
     Component.onCompleted: {
         ready = true;
+        refreshCacheStats();
         restoreLastWallpaper(function() {
             performRefresh();
         });

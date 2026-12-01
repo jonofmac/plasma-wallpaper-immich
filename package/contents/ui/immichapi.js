@@ -75,6 +75,41 @@ function normalizeList(value) {
     return out
 }
 
+function clampCacheLimit(value) {
+    var limit = Number(value)
+    if (!isFinite(limit)) {
+        return 50
+    }
+    limit = Math.floor(limit)
+    if (limit < 1) {
+        return 1
+    }
+    return limit
+}
+
+function newCacheInstanceId() {
+    var alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+    var id = "screen"
+    for (var i = 0; i < 16; ++i) {
+        id += alphabet.charAt(Math.floor(Math.random() * alphabet.length))
+    }
+    return id
+}
+
+function formatByteSize(bytes) {
+    var size = Number(bytes) || 0
+    if (size < 1024) {
+        return size + " B"
+    }
+    if (size < 1024 * 1024) {
+        return (size / 1024).toFixed(1) + " KB"
+    }
+    if (size < 1024 * 1024 * 1024) {
+        return (size / (1024 * 1024)).toFixed(1) + " MB"
+    }
+    return (size / (1024 * 1024 * 1024)).toFixed(2) + " GB"
+}
+
 function responseMessage(text) {
     var raw = String(text || "")
     try {

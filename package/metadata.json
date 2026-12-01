@@ -9,7 +9,7 @@
         ],
         "Description": "Desktop background from albums on an Immich photo server",
         "Icon": "folder-pictures-symbolic",
-        "Id": "org.kde.plasma.wallpapers.immich",
+        "Id": "com.github.jonofmac.plasma.wallpaper.immich",
         "License": "GPL-2.0+",
         "Name": "Immich",
         "Version": "0.2.0",

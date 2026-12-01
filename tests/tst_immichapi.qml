@@ -94,4 +94,14 @@ TestCase {
         compare(Api.failureMessage("albums", 502, "<html><body>bad gateway</body></html>"),
                 "Could not list albums: HTTP 502")
     }
+
+    function test_cacheLimitCannotBeLessThanOne() {
+        compare(Api.clampCacheLimit(50), 50)
+        compare(Api.clampCacheLimit(1), 1)
+        compare(Api.clampCacheLimit(0), 1)
+        compare(Api.clampCacheLimit(-4), 1)
+        compare(Api.clampCacheLimit(3.9), 3)
+        verify(Api.isSafeAssetId(Api.newCacheInstanceId()))
+        compare(Api.formatByteSize(1536), "1.5 KB")
+    }
 }

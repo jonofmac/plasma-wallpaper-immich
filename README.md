@@ -13,7 +13,7 @@ This plugin was created with AI coding tools.
 - Configurable slideshow interval
 - Fade transition between photos
 - Wallpaper fill mode and fallback background color controls
-- Original photos are saved under `~/.cache/plasma-wallpaper-immich` and shown from those files, including after a restart or when the network is unavailable
+- Original photos are saved under `~/.cache/plasma-wallpaper-immich` and shown from those files, including after a restart or when the network is unavailable. A photo already on disk is used instead of downloading it again. If the server cannot be reached, the slideshow shuffles the photos already downloaded for the current album, tags, or other selection. Changing that selection clears the cache so old photos are not shown. Each screen keeps its own list, with a default limit of 50 photos. The oldest photo is dropped when a screen reaches its limit, and a file is deleted only after every screen has dropped it.
 
 ## API key permissions
 
@@ -43,13 +43,19 @@ kpackagetool6 --type Plasma/Wallpaper --install package
 From a `.zip` whose root contains `metadata.json` (the archive built below, or a download from the KDE Store):
 
 ```bash
-kpackagetool6 --type Plasma/Wallpaper --install org.kde.plasma.wallpapers.immich.zip
+kpackagetool6 --type Plasma/Wallpaper --install com.github.jonofmac.plasma.wallpaper.immich.zip
 ```
 
 When a copy is already installed, use `--upgrade` with the same path or zip file:
 
 ```bash
-kpackagetool6 --type Plasma/Wallpaper --upgrade org.kde.plasma.wallpapers.immich.zip
+kpackagetool6 --type Plasma/Wallpaper --upgrade com.github.jonofmac.plasma.wallpaper.immich.zip
+```
+
+Remove it by plugin id. The zip file name does not work with `--remove`:
+
+```bash
+kpackagetool6 --type Plasma/Wallpaper --remove com.github.jonofmac.plasma.wallpaper.immich
 ```
 
 Then reload Plasma:
@@ -64,16 +70,17 @@ Log out and back in if the wallpaper type does not appear. An older revision als
 
 ```bash
 qmltestrunner -input tests
+tests/test_cachectl.sh
 ```
 
-The tests check server URL and API key validation, and the messages shown when Immich rejects a key or reports a missing permission.
+The QML tests check server URL and API key validation, and the messages shown when Immich rejects a key or reports a missing permission. The shell test checks that each screen keeps its own cache list and that a photo file remains while any screen still uses it.
 
 ## KDE Store
 
 Upload a zip of the `package/` directory to the Plasma 6 Wallpaper Plugins category. `metadata.json` must be at the root of the archive:
 
 ```bash
-cd package && zip -r ../org.kde.plasma.wallpapers.immich.zip .
+cd package && zip -r ../com.github.jonofmac.plasma.wallpaper.immich.zip .
 ```
 
 ## Usage

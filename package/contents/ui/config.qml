@@ -7,6 +7,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kquickcontrols as KQC2
+import "immichapi.js" as Api
 
 Kirigami.FormLayout {
     id: root
@@ -30,6 +31,8 @@ Kirigami.FormLayout {
     property alias cfg_Color: colorButton.color
     property int cfg_SlideInterval
     property int cfg_FadeDuration
+    property int cfg_MaxCachedPhotos
+    property string cfg_CacheInstanceId
     property int intervalHours: 0
     property int intervalMinutes: 0
     property int intervalSeconds: 30
@@ -131,6 +134,11 @@ Kirigami.FormLayout {
     }
 
     function statusText() {
+        if (backend.buildingCache) {
+            const total = backend.buildCacheIds.length || 0;
+            const current = Math.min(total, backend.buildCacheIndex + 1);
+            return "Caching photo " + current + " of " + total + "…";
+        }
         if (backend.errorMessage.length > 0) {
             return backend.errorMessage;
         }
@@ -144,6 +152,9 @@ Kirigami.FormLayout {
     }
 
     function statusColor() {
+        if (backend.buildingCache) {
+            return Kirigami.Theme.textColor;
+        }
         if (backend.errorMessage.length > 0) {
             return Kirigami.Theme.negativeTextColor;
         }
@@ -158,6 +169,7 @@ Kirigami.FormLayout {
         selectedAlbumIds = normalizedStringList(cfg_SelectedAlbumIds);
         selectedTagIds = normalizedStringList(cfg_SelectedTagIds);
         splitInterval();
+        backend.refreshCacheStats();
     }
 
     ImmichBackend {
@@ -169,10 +181,18 @@ Kirigami.FormLayout {
         selectedAlbumIds: root.selectedAlbumIds
         selectedTagIds: root.selectedTagIds
         slideIntervalSeconds: cfg_SlideInterval
+        cacheInstanceId: cfg_CacheInstanceId
+        maxCachedPhotos: cfg_MaxCachedPhotos
+        onCacheInstanceIdRequested: function(instanceId) {
+            cfg_CacheInstanceId = instanceId;
+            configurationChanged();
+        }
     }
 
     QQC2.TextField {
         Kirigami.FormData.label: "Immich server URL:"
+        Layout.fillWidth: true
+        implicitWidth: 160
         placeholderText: "https://photos.example.com"
         text: cfg_ServerUrl
         onEditingFinished: cfg_ServerUrl = text.trim()
@@ -181,9 +201,11 @@ Kirigami.FormLayout {
     RowLayout {
         Kirigami.FormData.label: "API key:"
         Layout.fillWidth: true
+        implicitWidth: 160
 
         QQC2.TextField {
             Layout.fillWidth: true
+            Layout.minimumWidth: 80
             echoMode: QQC2.TextField.Password
             placeholderText: "Immich API key"
             text: cfg_ApiKey
@@ -208,6 +230,8 @@ Kirigami.FormLayout {
     QQC2.ComboBox {
         id: showModeCombo
         Kirigami.FormData.label: "What to show:"
+        Layout.fillWidth: true
+        implicitWidth: 160
         model: [
             {
                 "label": "Albums",
@@ -248,6 +272,8 @@ Kirigami.FormLayout {
 
     QQC2.TextField {
         Kirigami.FormData.label: cfg_ShowMode === 0 ? "Filter albums:" : "Filter tags:"
+        Layout.fillWidth: true
+        implicitWidth: 160
         visible: cfg_ShowMode === 0 || cfg_ShowMode === 1
         placeholderText: "Type to filter..."
         text: filterText
@@ -285,8 +311,9 @@ Kirigami.FormLayout {
         visible: (cfg_ShowMode === 0 && root.filteredItems(backend.albums).length > 0)
             || (cfg_ShowMode === 1 && root.filteredItems(backend.tags).length > 0)
         Layout.fillWidth: true
-        Layout.preferredWidth: 480
+        implicitWidth: 160
         implicitHeight: 260
+        clip: true
 
         Rectangle {
             anchors.fill: parent
@@ -346,6 +373,8 @@ Kirigami.FormLayout {
     QQC2.ComboBox {
         id: resizeComboBox
         Kirigami.FormData.label: "Positioning:"
+        Layout.fillWidth: true
+        implicitWidth: 160
         model: [
             {
                 "label": "Scaled and cropped",
@@ -389,45 +418,71 @@ Kirigami.FormLayout {
         dialogTitle: "Background color"
     }
 
-    RowLayout {
+    Item {
         Kirigami.FormData.label: "Slide interval:"
         Layout.fillWidth: true
+        implicitWidth: 160
+        implicitHeight: intervalFlow.implicitHeight
 
-        QQC2.SpinBox {
-            from: 0
-            to: 24
-            value: intervalHours
-            editable: true
-            onValueChanged: {
-                intervalHours = value;
-                root.updateIntervalFromParts();
+        Flow {
+            id: intervalFlow
+            width: parent.width
+            spacing: Kirigami.Units.smallSpacing
+
+            Row {
+                spacing: Kirigami.Units.smallSpacing
+                QQC2.SpinBox {
+                    from: 0
+                    to: 24
+                    value: intervalHours
+                    editable: true
+                    onValueChanged: {
+                        intervalHours = value;
+                        root.updateIntervalFromParts();
+                    }
+                }
+                QQC2.Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "hours"
+                }
+            }
+
+            Row {
+                spacing: Kirigami.Units.smallSpacing
+                QQC2.SpinBox {
+                    from: 0
+                    to: 59
+                    value: intervalMinutes
+                    editable: true
+                    onValueChanged: {
+                        intervalMinutes = value;
+                        root.updateIntervalFromParts();
+                    }
+                }
+                QQC2.Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "minutes"
+                }
+            }
+
+            Row {
+                spacing: Kirigami.Units.smallSpacing
+                QQC2.SpinBox {
+                    from: 0
+                    to: 59
+                    value: intervalSeconds
+                    editable: true
+                    onValueChanged: {
+                        intervalSeconds = value;
+                        root.updateIntervalFromParts();
+                    }
+                }
+                QQC2.Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "seconds"
+                }
             }
         }
-        QQC2.Label { text: "hours" }
-
-        QQC2.SpinBox {
-            from: 0
-            to: 59
-            value: intervalMinutes
-            editable: true
-            onValueChanged: {
-                intervalMinutes = value;
-                root.updateIntervalFromParts();
-            }
-        }
-        QQC2.Label { text: "minutes" }
-
-        QQC2.SpinBox {
-            from: 0
-            to: 59
-            value: intervalSeconds
-            editable: true
-            onValueChanged: {
-                intervalSeconds = value;
-                root.updateIntervalFromParts();
-            }
-        }
-        QQC2.Label { text: "seconds" }
     }
 
     QQC2.SpinBox {
@@ -437,5 +492,64 @@ Kirigami.FormLayout {
         stepSize: 100
         value: cfg_FadeDuration
         onValueChanged: cfg_FadeDuration = value
+    }
+
+    QQC2.Label {
+        Kirigami.FormData.isSection: true
+        text: "Advanced"
+    }
+
+    QQC2.SpinBox {
+        id: cacheLimitSpin
+        Kirigami.FormData.label: "Maximum cached photos:"
+        from: 1
+        to: 5000
+        editable: true
+        value: Math.max(1, cfg_MaxCachedPhotos)
+        onValueModified: {
+            const next = Math.max(1, value);
+            if (value !== next) {
+                value = next;
+            }
+            cfg_MaxCachedPhotos = next;
+            backend.maxCachedPhotos = next;
+            backend.trimCache();
+            configurationChanged();
+        }
+    }
+
+    QQC2.Label {
+        text: {
+            if (backend.buildingCache) {
+                const total = backend.buildCacheIds.length || 0;
+                const current = Math.min(total, backend.buildCacheIndex + 1);
+                return "Caching photo " + current + " of " + total + "…";
+            }
+            return backend.cachedPhotoCount + " photos cached (" + Api.formatByteSize(backend.cachedPhotoBytes) + ")";
+        }
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
+    }
+
+    QQC2.Label {
+        text: "Each screen keeps its own list. Photo files are shared, and a file is deleted only after every screen has dropped it. The default limit is 50."
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        implicitWidth: 160
+
+        QQC2.Button {
+            text: "Build cache"
+            enabled: !backend.buildingCache
+            onClicked: backend.buildCache()
+        }
+        QQC2.Button {
+            text: "Clear cache"
+            enabled: !backend.buildingCache
+            onClicked: backend.clearCache()
+        }
     }
 }

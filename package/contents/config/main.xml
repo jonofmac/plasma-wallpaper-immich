@@ -42,5 +42,13 @@
       <label>Fade duration between photos (ms)</label>
       <default>1200</default>
     </entry>
+    <entry name="MaxCachedPhotos" type="int">
+      <label>Maximum number of photos to cache</label>
+      <default>50</default>
+    </entry>
+    <entry name="CacheInstanceId" type="String">
+      <label>Per-screen cache list id</label>
+      <default></default>
+    </entry>
   </group>
 </kcfg>

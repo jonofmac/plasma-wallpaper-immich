@@ -83,6 +83,11 @@ WallpaperItem {
         selectedAlbumIds: root.configuration.SelectedAlbumIds
         selectedTagIds: root.configuration.SelectedTagIds
         slideIntervalSeconds: root.configuration.SlideInterval
+        cacheInstanceId: root.configuration.CacheInstanceId || ""
+        maxCachedPhotos: root.configuration.MaxCachedPhotos
+        onCacheInstanceIdRequested: function(instanceId) {
+            root.configuration.CacheInstanceId = instanceId;
+        }
     }
 
     PlasmaCore.Action {
