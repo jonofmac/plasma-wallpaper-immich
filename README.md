@@ -2,6 +2,8 @@
 
 KDE Plasma wallpaper plugin that fetches photos from an [Immich](https://immich.app/) server and rotates them as your desktop background.
 
+This is a community-created plugin. It is not an official Immich addon.
+
 This plugin was created with AI coding tools.
 
 ## Features
@@ -45,6 +47,14 @@ kpackagetool6 --type Plasma/Wallpaper --upgrade package
 ```
 
 Restart Plasma or log out and back in if the wallpaper type does not appear. An older revision also installed a compiled library under `~/.local/lib/qt6/qml/org/kde/plasma/wallpapers/immich` or `~/.local/lib64/qt6/qml/org/kde/plasma/wallpapers/immich`. Delete that directory if it is still there.
+
+## Tests
+
+```bash
+qmltestrunner -input tests
+```
+
+The tests check server URL and API key validation, and the messages shown when Immich rejects a key or reports a missing permission.
 
 ## KDE Store
 

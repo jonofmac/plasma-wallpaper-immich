@@ -5,6 +5,7 @@
 import QtCore
 import QtQuick
 import org.kde.plasma.plasma5support as P5Support
+import "immichapi.js" as Api
 
 // Talks to Immich from QML so the wallpaper package runs on every architecture.
 // Album and search calls are small JSON requests. Original photos are written
@@ -57,28 +58,11 @@ Item {
     property int imageDownloadRetries: 0
 
     function normalizeServerUrl(input) {
-        let value = String(input || "").trim();
-        if (!value.length) {
-            return "";
-        }
-        if (!/^https?:\/\//i.test(value)) {
-            value = "https://" + value;
-        }
-        while (value.endsWith("/")) {
-            value = value.slice(0, -1);
-        }
-        return value;
+        return Api.normalizeServerUrl(input);
     }
 
     function apiBase() {
-        const normalized = normalizeServerUrl(serverUrl);
-        if (!normalized.length) {
-            return "";
-        }
-        if (normalized.toLowerCase().endsWith("/api")) {
-            return normalized;
-        }
-        return normalized + "/api";
+        return Api.apiBase(serverUrl);
     }
 
     function localPathFromLocation(value) {
@@ -121,26 +105,15 @@ Item {
     }
 
     function shQuote(value) {
-        return "'" + String(value).replace(/'/g, "'\\''") + "'";
+        return Api.shQuote(value);
     }
 
     function isSafeAssetId(assetId) {
-        return /^[A-Za-z0-9-]+$/.test(String(assetId || ""));
+        return Api.isSafeAssetId(assetId);
     }
 
     function normalizeList(value) {
-        const out = [];
-        if (!value) {
-            return out;
-        }
-        const length = value.length || 0;
-        for (let i = 0; i < length; ++i) {
-            const item = value[i];
-            if (item !== undefined && item !== null && String(item).length > 0) {
-                out.push(String(item));
-            }
-        }
-        return out;
+        return Api.normalizeList(value);
     }
 
     function sameList(left, right) {
@@ -155,16 +128,8 @@ Item {
         return true;
     }
 
-    function httpDetail(xhr) {
-        if (!xhr || xhr.status === 0) {
-            return "Network error";
-        }
-        let detail = "HTTP " + xhr.status;
-        const text = String(xhr.responseText || "").replace(/\s+/g, " ").trim();
-        if (text.length > 0 && text.length < 240 && text.indexOf("<html") === -1) {
-            detail += ": " + text;
-        }
-        return detail;
+    function httpDetail(xhr, operation) {
+        return Api.failureMessage(operation || "", xhr ? xhr.status : 0, xhr ? xhr.responseText : "");
     }
 
     function commandOutput(data) {
@@ -217,7 +182,7 @@ Item {
         runCommand("rm -f " + shQuote(curlConfigPath()), function() {});
     }
 
-    function requestJson(method, path, body, onOk, onFail) {
+    function requestJson(method, path, body, operation, onOk, onFail) {
         const serial = requestSerial;
         const base = apiBase();
         if (!base.length) {
@@ -261,7 +226,7 @@ Item {
             if (xhr.status === 401 || xhr.status === 403) {
                 authenticated = false;
             }
-            onFail(httpDetail(xhr));
+            onFail(Api.failureMessage(operation, xhr.status, xhr.responseText));
         };
         if (body !== null && body !== undefined) {
             xhr.send(JSON.stringify(body));
@@ -337,20 +302,24 @@ Item {
         slideTimer.stop();
         debounceTimer.stop();
 
-        const missingKey = apiKey.trim().length === 0;
-        if (!normalizeServerUrl(serverUrl).length || missingKey) {
+        const problem = Api.validateSettings(serverUrl, apiKey);
+        if (problem) {
             invalidateWork();
             authenticated = false;
             matchCount = 0;
-            errorMessage = "";
             loading = false;
             albums = [];
             tags = [];
             assetIds = [];
-            clearDisplayedImage();
             networkFailureStep = 0;
             wantsNetworkRetry = false;
             retryTimer.stop();
+            if (problem === "incomplete") {
+                errorMessage = "";
+                clearDisplayedImage();
+            } else {
+                errorMessage = problem;
+            }
             return;
         }
 
@@ -407,7 +376,7 @@ Item {
     }
 
     function startFetchAlbumList() {
-        requestJson("GET", "/albums", null, function(payload) {
+        requestJson("GET", "/albums", null, "albums", function(payload) {
             const rows = [];
             const list = asObjectArray(payload, "albums");
             for (let i = 0; i < list.length; ++i) {
@@ -427,12 +396,12 @@ Item {
             albums = rows;
             startFetchTagList();
         }, function(detail) {
-            failRefresh("Could not list albums: " + detail);
+            failRefresh(detail);
         });
     }
 
     function startFetchTagList() {
-        requestJson("GET", "/tags", null, function(payload) {
+        requestJson("GET", "/tags", null, "tags", function(payload) {
             const rows = [];
             const list = asObjectArray(payload, "tags");
             for (let i = 0; i < list.length; ++i) {
@@ -452,7 +421,7 @@ Item {
             tags = rows;
             beginAssetSearch();
         }, function(detail) {
-            failRefresh("Could not list tags: " + detail);
+            failRefresh(detail);
         });
     }
 
@@ -542,7 +511,7 @@ Item {
     }
 
     function startSearchAssetsPage(page) {
-        requestJson("POST", "/search/metadata", searchBody(page), function(payload) {
+        requestJson("POST", "/search/metadata", searchBody(page), "search", function(payload) {
             const assetsValue = payload ? payload.assets : null;
             let items = [];
             let hasNext = false;
@@ -592,7 +561,7 @@ Item {
             activeSearchFilterId = "";
             finishAssetCollection();
         }, function(detail) {
-            failRefresh("Could not search assets: " + detail);
+            failRefresh(detail);
         });
     }
 
@@ -699,6 +668,12 @@ Item {
         const stderr = String(data["stderr"] || "").replace(/\s+/g, " ").trim();
         if (stderr.indexOf("curl: command not found") !== -1 || stderr.indexOf("curl: not found") !== -1 || (data["exit code"] || 0) === 127) {
             return "curl is required to download photos. Install curl and try again.";
+        }
+        if (stderr.indexOf("401") !== -1) {
+            return Api.failureMessage("download", 401, stderr);
+        }
+        if (stderr.indexOf("403") !== -1) {
+            return Api.failureMessage("download", 403, stderr);
         }
         if (stderr.length > 180) {
             return stderr.slice(0, 177) + "...";
