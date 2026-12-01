@@ -10,18 +10,6 @@
       <label>Immich server URL</label>
       <default></default>
     </entry>
-    <entry name="Email" type="String">
-      <label>Immich account email</label>
-      <default></default>
-    </entry>
-    <entry name="Password" type="String">
-      <label>Password</label>
-      <default></default>
-    </entry>
-    <entry name="AuthMode" type="int">
-      <label>Authentication mode (0=API key, 1=email/password)</label>
-      <default>0</default>
-    </entry>
     <entry name="ApiKey" type="String">
       <label>Immich API key</label>
       <default></default>

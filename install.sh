@@ -2,21 +2,20 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build}"
-INSTALL_PREFIX="${INSTALL_PREFIX:-$HOME/.local}"
-BUILD_TYPE="${BUILD_TYPE:-Release}"
 
-echo "==> Configuring"
-cmake -S "$ROOT_DIR" -B "$BUILD_DIR" \
-  -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-  -DCMAKE_INSTALL_PREFIX="$INSTALL_PREFIX"
+# Earlier revisions installed a compiled QML plugin next to the package.
+for qml_root in \
+    "${HOME}/.local/lib/qt6/qml" \
+    "${HOME}/.local/lib64/qt6/qml"
+do
+    legacy="${qml_root}/org/kde/plasma/wallpapers/immich"
+    if [[ -d "$legacy" ]]; then
+        rm -rf "$legacy"
+        echo "Removed old compiled plugin: $legacy"
+    fi
+done
 
-echo "==> Building"
-cmake --build "$BUILD_DIR" -j"$(nproc)"
-
-echo "==> Installing to $INSTALL_PREFIX"
-cmake --install "$BUILD_DIR"
+"$ROOT_DIR/kpac" install
 
 echo
-echo "Installed plasma-wallpaper-immich."
-echo "If it is not visible yet, restart plasmashell or log out and back in."
+echo "If Immich is not visible yet, restart plasmashell or log out and back in."

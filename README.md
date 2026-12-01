@@ -2,70 +2,71 @@
 
 KDE Plasma wallpaper plugin that fetches photos from an [Immich](https://immich.app/) server and rotates them as your desktop background.
 
+This plugin was created with AI coding tools.
+
 ## Features
 
-- Authenticate using API key (recommended) or email/password
+- Authenticate with an Immich API key
 - Show photos from selected albums, selected tags, favorites, or all photos
 - Configurable slideshow interval
 - Fade transition between photos
 - Wallpaper fill mode and fallback background color controls
+- Original photos are saved under `~/.cache/plasma-wallpaper-immich` and shown from those files, including after a restart or when the network is unavailable
+
+## API key permissions
+
+Create a key in Immich under account settings, then paste it into the wallpaper configuration. The key needs these permissions:
+
+- `asset.read`
+- `asset.view`
+- `asset.download`
+- `album.read`
+- `tag.read`
 
 ## Requirements
 
 - KDE Plasma 6
-- Qt 6 development tools
-- CMake 3.22+
-- A running Immich instance with API access
+- `curl` (used to save original photos to the cache)
 
-On Arch Linux, typical build dependencies are:
+There is no compiler step. The package is QML and runs on any CPU architecture Plasma supports.
 
-- `cmake`
-- `extra-cmake-modules`
-- `qt6-base`
-- `qt6-declarative`
-- `plasma-framework`
-- `zip` (for creating `.plasmoid` archives)
-
-Package names vary by distribution.
-
-## Build and Install
-
-### Option 1: Use helper script
+## Install
 
 ```bash
 ./install.sh
 ```
 
-This performs a local CMake build and installs to your user prefix (`$HOME/.local`).
-
-### Option 2: Manual CMake build
+This copies the wallpaper into `$HOME/.local/share/plasma/wallpapers/`. The same thing, done by hand:
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local"
-cmake --build build -j"$(nproc)"
-cmake --install build
+kpackagetool6 --type Plasma/Wallpaper --install package
 ```
 
-After installing, restart Plasma shell or log out/in if the wallpaper does not immediately appear.
+If it is already installed:
 
-## Packaging and Development Helpers
+```bash
+kpackagetool6 --type Plasma/Wallpaper --upgrade package
+```
 
-- `./package-plasmoid.sh` creates a distributable `.plasmoid` package from `package/`
-- `./kpac` provides small wrappers around common package actions
-- `release-please-config.json` and `.release-please-manifest.json` are included for automated releases
+Restart Plasma or log out and back in if the wallpaper type does not appear. A previous install of this plugin also placed a compiled library under `~/.local/lib/qt6/qml` or `~/.local/lib64/qt6/qml`. `./install.sh` removes that library.
+
+## Packaging
+
+`./package-plasmoid.sh` creates a `.plasmoid` archive from `package/` for the KDE Store. `./kpac` wraps install, remove, and package.
 
 ## Usage
 
 1. Open **Configure Desktop and Wallpaper**
-2. Select **Immich** as wallpaper type
-3. Enter your server URL and authentication details
-4. Choose album/tag/favorites/all mode
-5. Set slideshow interval and appearance options
+2. Select **Immich** as the wallpaper type
+3. Enter the server URL and an API key
+4. Choose album, tag, favorites, or all photos
+5. Set the slideshow interval and appearance options
 
-## Security Notes
+The last photo stays on screen across restarts and network drops. Photos already saved in the cache are reused when the slideshow advances, so a laptop can keep showing those files with no Wi-Fi. The list of photos to rotate through is loaded from the server, so the first launch with no network can only show the last cached photo.
 
-- API key mode is preferred over storing account password
-- If you use password mode, your password is stored in Plasma wallpaper configuration
+## Security
+
+The API key is stored in the Plasma wallpaper configuration. Downloads write it to a `curl` config file in the cache directory for the duration of that download, then delete the file.
 
 ## License
 

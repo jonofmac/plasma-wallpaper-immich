@@ -7,7 +7,7 @@
       "component": "plasma-wallpaper-immich",
       "release-type": "simple",
       "extra-files": [
-        "CMakeLists.txt"
+        "package/metadata.json"
       ]
     }
   }

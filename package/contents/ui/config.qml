@@ -7,7 +7,6 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kquickcontrols as KQC2
-import org.kde.plasma.wallpapers.immich
 
 Kirigami.FormLayout {
     id: root
@@ -19,10 +18,7 @@ Kirigami.FormLayout {
     property var wallpaperConfiguration
     property var parentLayout
     property string cfg_ServerUrl
-    property int cfg_AuthMode
     property string cfg_ApiKey
-    property string cfg_Email
-    property string cfg_Password
     property int cfg_ShowMode
     property list<string> cfg_SelectedAlbumIds: []
     property list<string> cfg_SelectedTagIds: []
@@ -142,7 +138,7 @@ Kirigami.FormLayout {
             return "Connected. Updating results...";
         }
         if (backend.authenticated) {
-            return "Login successful. " + (backend.matchCount || 0) + " photos match current settings.";
+            return "Connected. " + (backend.matchCount || 0) + " photos match current settings.";
         }
         return " ";
     }
@@ -166,11 +162,9 @@ Kirigami.FormLayout {
 
     ImmichBackend {
         id: backend
+        downloadImages: false
         serverUrl: cfg_ServerUrl
-        authMode: cfg_AuthMode
         apiKey: cfg_ApiKey
-        email: cfg_Email
-        password: cfg_Password
         showMode: cfg_ShowMode
         selectedAlbumIds: root.selectedAlbumIds
         selectedTagIds: root.selectedTagIds
@@ -185,78 +179,24 @@ Kirigami.FormLayout {
     }
 
     RowLayout {
-        Kirigami.FormData.label: "Authentication:"
+        Kirigami.FormData.label: "API key:"
         Layout.fillWidth: true
 
-        QQC2.ComboBox {
-            id: authModeCombo
+        QQC2.TextField {
             Layout.fillWidth: true
-            model: [
-                {
-                    "label": "API key (recommended)",
-                    "value": 0
-                },
-                {
-                    "label": "Email + password",
-                    "value": 1
-                }
-            ]
-            textRole: "label"
-            onActivated: cfg_AuthMode = model[currentIndex]["value"]
-            Component.onCompleted: syncAuthMode()
-            onModelChanged: syncAuthMode()
-
-            function syncAuthMode() {
-                for (let i = 0; i < model.length; i++) {
-                    if (model[i]["value"] === cfg_AuthMode) {
-                        currentIndex = i;
-                        return;
-                    }
-                }
-                currentIndex = 0;
-            }
+            echoMode: QQC2.TextField.Password
+            placeholderText: "Immich API key"
+            text: cfg_ApiKey
+            onEditingFinished: cfg_ApiKey = text.trim()
         }
 
         QQC2.ToolButton {
             icon.name: "help-contextual"
             display: QQC2.AbstractButton.IconOnly
-            text: "Authentication help"
+            text: "API key permissions"
             QQC2.ToolTip.visible: hovered
-            QQC2.ToolTip.text: "API key mode is recommended. Create an API key in Immich user settings and paste it here. Required permissions: tag.read, album.read, asset.view, asset.read, asset.download, asset.view."
+            QQC2.ToolTip.text: "Create an API key in Immich account settings. Required permissions: asset.read, asset.view, asset.download, album.read, tag.read."
         }
-    }
-
-    QQC2.TextField {
-        Kirigami.FormData.label: "API key:"
-        visible: cfg_AuthMode === 0
-        echoMode: QQC2.TextField.Password
-        placeholderText: "Immich API key"
-        text: cfg_ApiKey
-        onEditingFinished: cfg_ApiKey = text.trim()
-    }
-
-    QQC2.TextField {
-        Kirigami.FormData.label: "Email:"
-        visible: cfg_AuthMode === 1
-        placeholderText: "Immich login email"
-        text: cfg_Email
-        onEditingFinished: cfg_Email = text.trim()  
-    }
-
-    QQC2.TextField {
-        Kirigami.FormData.label: "Password:"
-        visible: cfg_AuthMode === 1
-        echoMode: QQC2.TextField.Password
-        text: cfg_Password
-        onEditingFinished: cfg_Password = text
-    }
-
-    QQC2.Label {
-        visible: cfg_AuthMode === 1
-        text: "Warning: Password mode stores your password in wallpaper config. Prefer API key mode."
-        wrapMode: Text.WordWrap
-        Layout.fillWidth: true
-        color: Kirigami.Theme.neutralTextColor
     }
 
     QQC2.Button {
