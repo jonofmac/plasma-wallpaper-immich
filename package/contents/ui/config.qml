@@ -7,10 +7,15 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kquickcontrols as KQC2
-import org.kde.plasma.wallpapers.immich
+import "immichapi.js" as Api
 
 Kirigami.FormLayout {
     id: root
+
+    // The page assigns our width. Report at least that width so the fields
+    // grow with the window, while preferred widths below keep long text from
+    // forcing the page wider than the window.
+    implicitWidth: Math.max(preferredControlWidth, width)
 
     twinFormLayouts: parentLayout ? parentLayout : []
 
@@ -19,10 +24,7 @@ Kirigami.FormLayout {
     property var wallpaperConfiguration
     property var parentLayout
     property string cfg_ServerUrl
-    property int cfg_AuthMode
     property string cfg_ApiKey
-    property string cfg_Email
-    property string cfg_Password
     property int cfg_ShowMode
     property list<string> cfg_SelectedAlbumIds: []
     property list<string> cfg_SelectedTagIds: []
@@ -34,10 +36,16 @@ Kirigami.FormLayout {
     property alias cfg_Color: colorButton.color
     property int cfg_SlideInterval
     property int cfg_FadeDuration
+    property int cfg_MaxCachedPhotos
+    property string cfg_CacheInstanceId
     property int intervalHours: 0
     property int intervalMinutes: 0
     property int intervalSeconds: 30
     signal configurationChanged()
+
+    // Preferred width is the size hint. Text fields report their full text as
+    // implicitWidth, which would make this form wider than the settings window.
+    readonly property int preferredControlWidth: Kirigami.Units.gridUnit * 16
 
     function normalizedStringList(input) {
         if (!input) {
@@ -135,6 +143,11 @@ Kirigami.FormLayout {
     }
 
     function statusText() {
+        if (backend.buildingCache) {
+            const total = backend.buildCacheIds.length || 0;
+            const current = Math.min(total, backend.buildCacheIndex + 1);
+            return "Caching photo " + current + " of " + total + "…";
+        }
         if (backend.errorMessage.length > 0) {
             return backend.errorMessage;
         }
@@ -142,12 +155,15 @@ Kirigami.FormLayout {
             return "Connected. Updating results...";
         }
         if (backend.authenticated) {
-            return "Login successful. " + (backend.matchCount || 0) + " photos match current settings.";
+            return "Connected. " + (backend.matchCount || 0) + " photos match current settings.";
         }
         return " ";
     }
 
     function statusColor() {
+        if (backend.buildingCache) {
+            return Kirigami.Theme.textColor;
+        }
         if (backend.errorMessage.length > 0) {
             return Kirigami.Theme.negativeTextColor;
         }
@@ -162,101 +178,87 @@ Kirigami.FormLayout {
         selectedAlbumIds = normalizedStringList(cfg_SelectedAlbumIds);
         selectedTagIds = normalizedStringList(cfg_SelectedTagIds);
         splitInterval();
+        backend.refreshCacheStats();
     }
 
     ImmichBackend {
         id: backend
+        downloadImages: false
         serverUrl: cfg_ServerUrl
-        authMode: cfg_AuthMode
         apiKey: cfg_ApiKey
-        email: cfg_Email
-        password: cfg_Password
         showMode: cfg_ShowMode
         selectedAlbumIds: root.selectedAlbumIds
         selectedTagIds: root.selectedTagIds
         slideIntervalSeconds: cfg_SlideInterval
+        cacheInstanceId: cfg_CacheInstanceId
+        maxCachedPhotos: cfg_MaxCachedPhotos
+        onCacheInstanceIdRequested: function(instanceId) {
+            cfg_CacheInstanceId = instanceId;
+            configurationChanged();
+        }
+
+        // Inset the form grid from the window edges. FormLayout centers this grid.
+        Binding {
+            target: root.children[0]
+            property: "width"
+            when: root.width > Kirigami.Units.largeSpacing * 4
+            value: root.width - Kirigami.Units.largeSpacing * 2
+        }
+    }
+
+    // The desktop slideshow downloads in another process. Re-read its cache list
+    // while this dialog stays open.
+    Timer {
+        interval: 2000
+        running: true
+        repeat: true
+        onTriggered: backend.refreshCacheStats()
     }
 
     QQC2.TextField {
         Kirigami.FormData.label: "Immich server URL:"
+        Layout.fillWidth: true
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         placeholderText: "https://photos.example.com"
         text: cfg_ServerUrl
         onEditingFinished: cfg_ServerUrl = text.trim()
     }
 
     RowLayout {
-        Kirigami.FormData.label: "Authentication:"
+        Kirigami.FormData.label: "API key:"
         Layout.fillWidth: true
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
 
-        QQC2.ComboBox {
-            id: authModeCombo
+        QQC2.TextField {
             Layout.fillWidth: true
-            model: [
-                {
-                    "label": "API key (recommended)",
-                    "value": 0
-                },
-                {
-                    "label": "Email + password",
-                    "value": 1
-                }
-            ]
-            textRole: "label"
-            onActivated: cfg_AuthMode = model[currentIndex]["value"]
-            Component.onCompleted: syncAuthMode()
-            onModelChanged: syncAuthMode()
-
-            function syncAuthMode() {
-                for (let i = 0; i < model.length; i++) {
-                    if (model[i]["value"] === cfg_AuthMode) {
-                        currentIndex = i;
-                        return;
-                    }
-                }
-                currentIndex = 0;
-            }
+            Layout.minimumWidth: Kirigami.Units.gridUnit * 6
+            echoMode: QQC2.TextField.Password
+            placeholderText: "Immich API key"
+            text: cfg_ApiKey
+            onEditingFinished: cfg_ApiKey = text.trim()
         }
 
         QQC2.ToolButton {
             icon.name: "help-contextual"
             display: QQC2.AbstractButton.IconOnly
-            text: "Authentication help"
+            text: "API key permissions"
+            onClicked: {
+                const page = Api.apiKeysPageUrl(cfg_ServerUrl);
+                if (page.length > 0) {
+                    Qt.openUrlExternally(page);
+                }
+            }
             QQC2.ToolTip.visible: hovered
-            QQC2.ToolTip.text: "API key mode is recommended. Create an API key in Immich user settings and paste it here. Required permissions: tag.read, album.read, asset.view, asset.read, asset.download, asset.view."
+            QQC2.ToolTip.text: {
+                const permissions = "Required permissions: asset.read, asset.view, asset.download, album.read, tag.read.";
+                if (Api.apiKeysPageUrl(cfg_ServerUrl).length === 0) {
+                    return "Enter the Immich server URL first. Then open Immich user settings and choose API keys. " + permissions;
+                }
+                return "Open Immich user settings, then API keys. " + permissions;
+            }
         }
-    }
-
-    QQC2.TextField {
-        Kirigami.FormData.label: "API key:"
-        visible: cfg_AuthMode === 0
-        echoMode: QQC2.TextField.Password
-        placeholderText: "Immich API key"
-        text: cfg_ApiKey
-        onEditingFinished: cfg_ApiKey = text.trim()
-    }
-
-    QQC2.TextField {
-        Kirigami.FormData.label: "Email:"
-        visible: cfg_AuthMode === 1
-        placeholderText: "Immich login email"
-        text: cfg_Email
-        onEditingFinished: cfg_Email = text.trim()  
-    }
-
-    QQC2.TextField {
-        Kirigami.FormData.label: "Password:"
-        visible: cfg_AuthMode === 1
-        echoMode: QQC2.TextField.Password
-        text: cfg_Password
-        onEditingFinished: cfg_Password = text
-    }
-
-    QQC2.Label {
-        visible: cfg_AuthMode === 1
-        text: "Warning: Password mode stores your password in wallpaper config. Prefer API key mode."
-        wrapMode: Text.WordWrap
-        Layout.fillWidth: true
-        color: Kirigami.Theme.neutralTextColor
     }
 
     QQC2.Button {
@@ -268,6 +270,9 @@ Kirigami.FormLayout {
     QQC2.ComboBox {
         id: showModeCombo
         Kirigami.FormData.label: "What to show:"
+        Layout.fillWidth: true
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         model: [
             {
                 "label": "Albums",
@@ -308,6 +313,9 @@ Kirigami.FormLayout {
 
     QQC2.TextField {
         Kirigami.FormData.label: cfg_ShowMode === 0 ? "Filter albums:" : "Filter tags:"
+        Layout.fillWidth: true
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         visible: cfg_ShowMode === 0 || cfg_ShowMode === 1
         placeholderText: "Type to filter..."
         text: filterText
@@ -325,6 +333,7 @@ Kirigami.FormLayout {
         text: statusText()
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
         color: statusColor()
         minimumPixelSize: 12
         Layout.preferredHeight: implicitHeight
@@ -337,6 +346,7 @@ Kirigami.FormLayout {
         text: "Enter credentials above, then refresh."
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
     }
 
     Item {
@@ -345,8 +355,10 @@ Kirigami.FormLayout {
         visible: (cfg_ShowMode === 0 && root.filteredItems(backend.albums).length > 0)
             || (cfg_ShowMode === 1 && root.filteredItems(backend.tags).length > 0)
         Layout.fillWidth: true
-        Layout.preferredWidth: 480
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         implicitHeight: 260
+        clip: true
 
         Rectangle {
             anchors.fill: parent
@@ -401,11 +413,15 @@ Kirigami.FormLayout {
             : "All photos mode uses your full photo library."
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
     }
 
     QQC2.ComboBox {
         id: resizeComboBox
         Kirigami.FormData.label: "Positioning:"
+        Layout.fillWidth: true
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
         model: [
             {
                 "label": "Scaled and cropped",
@@ -449,45 +465,72 @@ Kirigami.FormLayout {
         dialogTitle: "Background color"
     }
 
-    RowLayout {
+    Item {
         Kirigami.FormData.label: "Slide interval:"
         Layout.fillWidth: true
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+        Layout.preferredWidth: root.preferredControlWidth
+        implicitHeight: intervalFlow.implicitHeight
 
-        QQC2.SpinBox {
-            from: 0
-            to: 24
-            value: intervalHours
-            editable: true
-            onValueChanged: {
-                intervalHours = value;
-                root.updateIntervalFromParts();
+        Flow {
+            id: intervalFlow
+            width: parent.width
+            spacing: Kirigami.Units.smallSpacing
+
+            Row {
+                spacing: Kirigami.Units.smallSpacing
+                QQC2.SpinBox {
+                    from: 0
+                    to: 24
+                    value: intervalHours
+                    editable: true
+                    onValueChanged: {
+                        intervalHours = value;
+                        root.updateIntervalFromParts();
+                    }
+                }
+                QQC2.Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "hours"
+                }
+            }
+
+            Row {
+                spacing: Kirigami.Units.smallSpacing
+                QQC2.SpinBox {
+                    from: 0
+                    to: 59
+                    value: intervalMinutes
+                    editable: true
+                    onValueChanged: {
+                        intervalMinutes = value;
+                        root.updateIntervalFromParts();
+                    }
+                }
+                QQC2.Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "minutes"
+                }
+            }
+
+            Row {
+                spacing: Kirigami.Units.smallSpacing
+                QQC2.SpinBox {
+                    from: 0
+                    to: 59
+                    value: intervalSeconds
+                    editable: true
+                    onValueChanged: {
+                        intervalSeconds = value;
+                        root.updateIntervalFromParts();
+                    }
+                }
+                QQC2.Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "seconds"
+                }
             }
         }
-        QQC2.Label { text: "hours" }
-
-        QQC2.SpinBox {
-            from: 0
-            to: 59
-            value: intervalMinutes
-            editable: true
-            onValueChanged: {
-                intervalMinutes = value;
-                root.updateIntervalFromParts();
-            }
-        }
-        QQC2.Label { text: "minutes" }
-
-        QQC2.SpinBox {
-            from: 0
-            to: 59
-            value: intervalSeconds
-            editable: true
-            onValueChanged: {
-                intervalSeconds = value;
-                root.updateIntervalFromParts();
-            }
-        }
-        QQC2.Label { text: "seconds" }
     }
 
     QQC2.SpinBox {
@@ -497,5 +540,66 @@ Kirigami.FormLayout {
         stepSize: 100
         value: cfg_FadeDuration
         onValueChanged: cfg_FadeDuration = value
+    }
+
+    Item {
+        Kirigami.FormData.isSection: true
+        Kirigami.FormData.label: "Advanced"
+    }
+
+    QQC2.SpinBox {
+        id: cacheLimitSpin
+        Kirigami.FormData.label: "Maximum cached photos:"
+        from: 1
+        to: 5000
+        editable: true
+        value: Math.max(1, cfg_MaxCachedPhotos)
+        onValueModified: {
+            const next = Math.max(1, value);
+            if (value !== next) {
+                value = next;
+            }
+            cfg_MaxCachedPhotos = next;
+            backend.maxCachedPhotos = next;
+            backend.trimCache();
+            configurationChanged();
+        }
+    }
+
+    QQC2.Label {
+        text: {
+            if (backend.buildingCache) {
+                const total = backend.buildCacheIds.length || 0;
+                const current = Math.min(total, backend.buildCacheIndex + 1);
+                return "Caching photo " + current + " of " + total + "…";
+            }
+            return backend.cachedPhotoCount + " photos cached (" + Api.formatByteSize(backend.cachedPhotoBytes) + ")";
+        }
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
+    }
+
+    QQC2.Label {
+        text: "Each screen keeps its own list. Photo files are shared, and a file is deleted only after every screen has dropped it. The default limit is 50."
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.preferredWidth: root.preferredControlWidth
+
+        QQC2.Button {
+            text: "Build cache"
+            enabled: !backend.buildingCache
+            onClicked: backend.buildCache()
+        }
+        QQC2.Button {
+            text: "Clear cache"
+            enabled: !backend.buildingCache
+            onClicked: backend.clearCache()
+        }
     }
 }

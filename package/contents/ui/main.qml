@@ -5,7 +5,6 @@
 import QtQuick
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
-import org.kde.plasma.wallpapers.immich
 
 WallpaperItem {
     id: root
@@ -79,14 +78,17 @@ WallpaperItem {
     ImmichBackend {
         id: backend
         serverUrl: root.configuration.ServerUrl
-        authMode: root.configuration.AuthMode
         apiKey: root.configuration.ApiKey
-        email: root.configuration.Email
-        password: root.configuration.Password
         showMode: root.configuration.ShowMode
         selectedAlbumIds: root.configuration.SelectedAlbumIds
         selectedTagIds: root.configuration.SelectedTagIds
         slideIntervalSeconds: root.configuration.SlideInterval
+        cacheInstanceId: root.configuration.CacheInstanceId || ""
+        maxCachedPhotos: root.configuration.MaxCachedPhotos
+        clearCacheWhenSelectionChanges: true
+        onCacheInstanceIdRequested: function(instanceId) {
+            root.configuration.CacheInstanceId = instanceId;
+        }
     }
 
     PlasmaCore.Action {
