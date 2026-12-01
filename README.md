@@ -32,27 +32,27 @@ There is no compiler step. The package is QML and runs on any CPU architecture P
 
 ## Install
 
-```bash
-./install.sh
-```
-
-This copies the wallpaper into `$HOME/.local/share/plasma/wallpapers/`. The same thing, done by hand:
+From the repository:
 
 ```bash
 kpackagetool6 --type Plasma/Wallpaper --install package
 ```
 
-If it is already installed:
+When a copy is already installed:
 
 ```bash
 kpackagetool6 --type Plasma/Wallpaper --upgrade package
 ```
 
-Restart Plasma or log out and back in if the wallpaper type does not appear. A previous install of this plugin also placed a compiled library under `~/.local/lib/qt6/qml` or `~/.local/lib64/qt6/qml`. `./install.sh` removes that library.
+Restart Plasma or log out and back in if the wallpaper type does not appear. An older revision also installed a compiled library under `~/.local/lib/qt6/qml/org/kde/plasma/wallpapers/immich` or `~/.local/lib64/qt6/qml/org/kde/plasma/wallpapers/immich`. Delete that directory if it is still there.
 
-## Packaging
+## KDE Store
 
-`./package-plasmoid.sh` creates a `.plasmoid` archive from `package/` for the KDE Store. `./kpac` wraps install, remove, and package.
+Upload a zip of the `package/` directory to the Plasma 6 Wallpaper Plugins category. `metadata.json` must be at the root of the archive:
+
+```bash
+cd package && zip -r ../org.kde.plasma.wallpapers.immich.zip .
+```
 
 ## Usage
 
