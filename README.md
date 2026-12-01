@@ -34,19 +34,31 @@ There is no compiler step. The package is QML and runs on any CPU architecture P
 
 ## Install
 
-From the repository:
+From a checkout of this repository:
 
 ```bash
 kpackagetool6 --type Plasma/Wallpaper --install package
 ```
 
-When a copy is already installed:
+From a `.zip` whose root contains `metadata.json` (the archive built below, or a download from the KDE Store):
 
 ```bash
-kpackagetool6 --type Plasma/Wallpaper --upgrade package
+kpackagetool6 --type Plasma/Wallpaper --install org.kde.plasma.wallpapers.immich.zip
 ```
 
-Restart Plasma or log out and back in if the wallpaper type does not appear. An older revision also installed a compiled library under `~/.local/lib/qt6/qml/org/kde/plasma/wallpapers/immich` or `~/.local/lib64/qt6/qml/org/kde/plasma/wallpapers/immich`. Delete that directory if it is still there.
+When a copy is already installed, use `--upgrade` with the same path or zip file:
+
+```bash
+kpackagetool6 --type Plasma/Wallpaper --upgrade org.kde.plasma.wallpapers.immich.zip
+```
+
+Then reload Plasma:
+
+```bash
+systemctl --user restart plasma-plasmashell.service
+```
+
+Log out and back in if the wallpaper type does not appear. An older revision also installed a compiled library under `~/.local/lib/qt6/qml/org/kde/plasma/wallpapers/immich` or `~/.local/lib64/qt6/qml/org/kde/plasma/wallpapers/immich`. Delete that directory if it is still there.
 
 ## Tests
 
